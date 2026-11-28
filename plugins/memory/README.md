@@ -6,7 +6,7 @@ Spots corrections and preferences in your prompts and **asks before every save**
 
 1. **Detect** (zero tokens). On each prompt, keyword rules in English, French and Arabic look for corrections and preferences: "no, use X", "always…", "never…", "I prefer…", "don't…", "remember that…", "from now on…", "toujours", "jamais", "je préfère", "n'utilise pas", "دائما", "أبدا", "أفضل", "لا تستخدم", "تذكر أن". Questions, slash commands and code blocks are ignored. The prompt is never changed.
 2. **Ask.** A band above the prompt shows the rule as one short line, a crab holding a notebook, and four buttons: **Save to project**, **Save to user**, **Edit**, **Skip**. The band warns that the user-level file is lost when a cloud container ends, so project is the default (primary) choice.
-3. **Write, only after Save.** The rule is appended as `- <rule>` under `## Preferences (memory mod)` in `CLAUDE.md` in the session directory (project) or in `~/.claude/CLAUDE.md` (user). The section is created when missing; the rest of the file is kept.
+3. **Write, only after Save.** The rule is appended as `- <rule>` under `## Preferences (memory mod)` in `CLAUDE.md` in the session directory (project) or in `~/.claude/CLAUDE.md` (user). The section is created when missing; the rest of the file is kept. In a "No folder" session (a scratch workspace the app deletes with the session), there is no **Save to project** button: **Save to user** is the main choice, so the rule is not lost.
 4. **Dedupe.** A rule already saved (case-insensitive, punctuation ignored, one containing the other, or 80% shared words) is not proposed again, and neither is one you skipped in this session.
 
 ## Commands
@@ -31,6 +31,7 @@ Spots corrections and preferences in your prompts and **asks before every save**
 - Detection is keyword based: it can miss rules phrased another way and can propose a rule you do not want. Skip costs nothing.
 - One rule waits at a time; a newer detection replaces the waiting one.
 - The project file is `CLAUDE.md` in the session's working directory, not the git root.
+- A "No folder" session is recognised by `scratch-workspaces` in its working directory path. If the app changes that folder name, the band falls back to the normal two buttons.
 - User-level rules (`~/.claude/CLAUDE.md`) are lost when a cloud container ends.
 
 ## Install
