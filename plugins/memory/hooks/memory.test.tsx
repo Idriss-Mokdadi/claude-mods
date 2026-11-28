@@ -36,24 +36,26 @@ const PANE = {
 
 // The engine beneath the plugin: an in-memory file system that records
 // every write, a session directory and a home.
-function engine(on: On, files: Record<string, string> = {}) {
+function engine(on: On, files: Record<string, string> = {}, cwd = '/work/proj') {
   const writes: { path: string; text: string }[] = []
+  // On Windows the engine hands paths over as E:\work\proj\...: compare as POSIX.
+  const norm = (p: string) => p.replace(/^[A-Za-z]:/, '').replace(/\\/g, '/')
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.toast', () => ({ value: undefined }))
   on('settings.read', () => ({ value: {} }))
-  on('session.cwd', () => ({ value: '/work/proj' }))
+  on('session.cwd', () => ({ value: cwd }))
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/owner' : undefined }))
-  on('fs.exists', (_, e) => ({ value: e.path in files }))
+  on('fs.exists', (_, e) => ({ value: norm(e.path) in files }))
   on('fs.read', (_, e) => {
-    const text = files[e.path]
+    const text = files[norm(e.path)]
     if (text === undefined) throw new Error('ENOENT')
     return { value: text }
   })
   on('fs.write', (_, e) => {
-    writes.push({ path: e.path, text: e.text })
-    files[e.path] = e.text
+    writes.push({ path: norm(e.path), text: e.text })
+    files[norm(e.path)] = e.text
     return { value: undefined }
   })
   on('prompt.submit', (_, e) => ({ text: e.text }))
@@ -255,6 +257,50 @@ describe('the /memory-list pane', () => {
     await ui.press({ key: 'memory-from-turn' })
     expect(await ui.find({ type: 'Text', text: 'Use ruff instead of flake8.' })).toBeDefined()
     expect(writes).toEqual([])
+    await ui.unmount()
+  })
+})
+
+describe('a "No folder" session saves to the user file', () => {
+  const SCRATCH = '/data/scratch-workspaces/abc/scratch-2026-11-28-3aded3'
+
+  test('the band offers only Save to user, and it writes ~/.claude/CLAUDE.md', async ($, on) => {
+    const { writes } = engine(on, {}, SCRATCH)
+    await $.session.start({ cwd: SCRATCH, surface: 'desktop', isInteractive: true })
+    await $.prompt.submit({ text: 'always reply in the language I write in', wait: false, origin: { kind: 'composer' } })
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const ui = await $.ui.mount({ ...BAND, surface })
+      expect(await ui.find({ key: 'memory-save-project' })).toBeUndefined()
+      expect(await ui.find({ key: 'memory-save-user' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /has no folder/ })).toBeDefined()
+      await ui.unmount()
+    }
+    expect(writes).toEqual([])
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'memory-save-user' })
+    expect(writes.map(w => w.path)).toEqual([USER])
+    await ui.unmount()
+  })
+
+  test('the pane offers only Save to user too', async ($, on) => {
+    const { writes } = engine(on, {}, 'C:\\Users\\me\\AppData\\Claude\\scratch-workspaces\\x\\scratch-1')
+    await $.session.start({ cwd: '/x', surface: 'mobile', isInteractive: true })
+    await $.prompt.submit({ text: 'never push to main', wait: false, origin: { kind: 'composer' } })
+    const ui = await $.ui.mount({ ...PANE, surface: 'mobile' })
+    expect(await ui.find({ key: 'memory-pane-save-project' })).toBeUndefined()
+    await ui.press({ key: 'memory-pane-save-user' })
+    expect(writes.map(w => w.path)).toEqual([USER])
+    await ui.unmount()
+  })
+
+  test('a real project folder still defaults to the project file', async ($, on) => {
+    const { writes } = engine(on)
+    await start($)
+    await $.prompt.submit({ text: 'never push to main', wait: false, origin: { kind: 'composer' } })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /has no folder/ })).toBeUndefined()
+    await ui.press({ key: 'memory-save-project' })
+    expect(writes.map(w => w.path)).toEqual([PROJECT])
     await ui.unmount()
   })
 })

@@ -40,6 +40,7 @@ const STRINGS = {
     editLabel: 'Rule: ',
     editHint: 'Or type /memory-edit <new wording>.',
     warn: 'User level (~/.claude/CLAUDE.md) is lost when a cloud container ends. Project is the default.',
+    noFolder: 'This session has no folder: its CLAUDE.md is deleted with the session, so rules go to ~/.claude/CLAUDE.md.',
     savedTo: (where: string) => `Saved to ${where}.`,
     already: 'Already saved: nothing written.',
     failed: (why: string) => `Not saved: ${why}`,
@@ -80,6 +81,7 @@ const STRINGS = {
     editLabel: 'Règle : ',
     editHint: 'Ou tapez /memory-edit <nouvelle formulation>.',
     warn: "Le niveau utilisateur (~/.claude/CLAUDE.md) est perdu à la fin d'un conteneur cloud. Projet est le choix par défaut.",
+    noFolder: "Cette session n'a pas de dossier : son CLAUDE.md est supprimé avec elle, donc les règles vont dans ~/.claude/CLAUDE.md.",
     savedTo: (where: string) => `Enregistré dans ${where}.`,
     already: 'Déjà enregistré : rien écrit.',
     failed: (why: string) => `Non enregistré : ${why}`,
@@ -120,6 +122,7 @@ const STRINGS = {
     editLabel: 'القاعدة: ',
     editHint: 'أو اكتب /memory-edit <الصياغة الجديدة>.',
     warn: 'ملف المستخدم (~/.claude/CLAUDE.md) يضيع عند انتهاء الحاوية السحابية. المشروع هو الخيار الافتراضي.',
+    noFolder: 'هذه الجلسة بلا مجلد: يُحذف ملف CLAUDE.md الخاص بها مع الجلسة، لذا تُحفظ القواعد في ~/.claude/CLAUDE.md.',
     savedTo: (where: string) => `حُفظت في ${where}.`,
     already: 'محفوظة من قبل: لم يُكتب شيء.',
     failed: (why: string) => `لم تُحفظ: ${why}`,
@@ -179,6 +182,18 @@ async function detectLang($: EngineInterface, option: unknown): Promise<Lang> {
 // Files. The project file is CLAUDE.md in the session's directory; the user
 // file is ~/.claude/CLAUDE.md. Only `writeRule` and `removeRule` write, and
 // only button handlers call them.
+
+// A "No folder" session runs in a scratch workspace the app deletes with the
+// session, so a project CLAUDE.md there would be lost: rules go to the user file.
+const SCRATCH = /[\\/]scratch-workspaces[\\/]/i
+
+async function isNoFolder($: EngineInterface): Promise<boolean> {
+  try {
+    return SCRATCH.test(await $.session.cwd())
+  } catch {
+    return false
+  }
+}
 
 async function pathOf($: EngineInterface, scope: Scope): Promise<string> {
   if (scope === 'project') return `${(await $.session.cwd()).replace(/\/+$/, '')}/CLAUDE.md`
@@ -246,9 +261,10 @@ async function propose($: EngineInterface, text: string): Promise<boolean> {
   return true
 }
 
-async function answerSave($: EngineInterface, scope: Scope): Promise<void> {
+async function answerSave($: EngineInterface, asked: Scope): Promise<void> {
   const p = await read($, pending)
   if (!p) return
+  const scope: Scope = asked === 'project' && (await isNoFolder($)) ? 'user' : asked
   let result: Notice
   try {
     const outcome = await writeRule($, scope, p.text)
@@ -466,6 +482,7 @@ export const register: Register = (on, options) => {
       )
     }
     if (!p) return next(e)
+    const noFolder = await isNoFolder($)
 
     const body = p.isEditing ? (
       <Box flexDirection="column">
@@ -481,12 +498,12 @@ export const register: Register = (on, options) => {
           {p.text}
         </Text>
         <Box flexDirection={dir} gap={1}>
-          <Button key="memory-save-project" label={s.project} variant="primary" onPress={() => answerSave($, 'project')} />
-          <Button key="memory-save-user" label={s.user} onPress={() => answerSave($, 'user')} />
+          {!noFolder && <Button key="memory-save-project" label={s.project} variant="primary" onPress={() => answerSave($, 'project')} />}
+          <Button key="memory-save-user" label={s.user} variant={noFolder ? 'primary' : undefined} onPress={() => answerSave($, 'user')} />
           <Button key="memory-edit" label={s.edit} onPress={() => update($, pending, now => (now ? { ...now, isEditing: true } : now))} />
           <Button key="memory-skip" label={s.skip} role="dismiss" onPress={() => answerSkip($)} />
         </Box>
-        <Text dimColor>⚠ {s.warn}</Text>
+        <Text dimColor>⚠ {noFolder ? s.noFolder : s.warn}</Text>
       </Box>
     )
 
@@ -517,6 +534,7 @@ export const register: Register = (on, options) => {
     const isPaused = await read($, paused)
     const busy = await read($, isProposing)
     const note = await read($, notice)
+    const noFolder = await isNoFolder($)
 
     const section = (scope: Scope, title: string, rules: string[]) => (
       <Box flexDirection="column">
@@ -586,8 +604,15 @@ export const register: Register = (on, options) => {
               </Text>
             )}
             <Box flexDirection={dir} gap={1}>
-              <Button key="memory-pane-save-project" label={s.project} variant="primary" onPress={() => answerSave($, 'project')} />
-              <Button key="memory-pane-save-user" label={s.user} onPress={() => answerSave($, 'user')} />
+              {!noFolder && (
+                <Button key="memory-pane-save-project" label={s.project} variant="primary" onPress={() => answerSave($, 'project')} />
+              )}
+              <Button
+                key="memory-pane-save-user"
+                label={s.user}
+                variant={noFolder ? 'primary' : undefined}
+                onPress={() => answerSave($, 'user')}
+              />
               <Button
                 key="memory-pane-edit"
                 label={p.isEditing ? s.cancel : s.edit}
@@ -595,7 +620,7 @@ export const register: Register = (on, options) => {
               />
               <Button key="memory-pane-skip" label={s.skip} onPress={() => answerSkip($)} />
             </Box>
-            <Text dimColor>⚠ {s.warn}</Text>
+            <Text dimColor>⚠ {noFolder ? s.noFolder : s.warn}</Text>
           </Box>
         )}
         {note && !p && <Text dimColor={!note.isError} color={note.isError ? 'red' : undefined}>{note.text}</Text>}

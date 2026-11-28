@@ -1,6 +1,6 @@
 {
   "name": "memory",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Spots corrections and preferences in your prompts (English, French, Arabic) and asks before saving each one as a rule in CLAUDE.md.",
   "author": {
     "name": "Mohamed Idriss Mokdadi",
